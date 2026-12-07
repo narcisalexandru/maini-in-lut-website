@@ -23,6 +23,7 @@ import { InvoicesModule } from './invoices/invoices.module';
 import { ContactModule } from './contact/contact.module';
 import { InboxModule } from './inbox/inbox.module';
 import { WorkshopsModule } from './workshops/workshops.module';
+import { AwbModule } from './awb/awb.module';
 
 const PUBLIC_RATE_LIMIT = 120;
 const ADMIN_RATE_LIMIT = 3000;
@@ -98,6 +99,7 @@ function isAdminRequest(context: ExecutionContext): boolean {
     ContactModule,
     InboxModule,
     WorkshopsModule,
+    AwbModule,
   ],
   controllers: [AppController],
   providers: [AppService, { provide: APP_GUARD, useClass: ThrottlerGuard }],

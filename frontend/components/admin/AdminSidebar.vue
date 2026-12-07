@@ -108,6 +108,12 @@ const visibleItems = computed(() => {
       show: isArtist.value || isSuperAdmin.value,
     },
     {
+      to: "/admin/awb",
+      label: t("awb"),
+      icon: "ph-truck",
+      show: isSuperAdmin.value,
+    },
+    {
       to: "/admin/setari",
       label: t("settings"),
       icon: "ph-gear",
@@ -162,6 +168,7 @@ const visibleItems = computed(() => {
     "products": "Produse",
     "workshops": "Ateliere",
     "orders": "Comenzi",
+    "awb": "AWB Sameday",
     "settings": "Setări site",
     "auditLog": "Jurnal activitate",
     "backToShop": "Înapoi la magazin"
@@ -175,6 +182,7 @@ const visibleItems = computed(() => {
     "products": "Products",
     "workshops": "Workshops",
     "orders": "Orders",
+    "awb": "Sameday AWB",
     "settings": "Site settings",
     "auditLog": "Activity log",
     "backToShop": "Back to shop"
