@@ -74,6 +74,12 @@ export interface GenerateAwbResult {
   results: AwbShipment[];
 }
 
+export interface SavedAwbLabel {
+  awbNumber: string;
+  recipientName: string;
+  createdAt: string;
+}
+
 export function toAwbPayload(row: AwbShipment) {
   return {
     id: row.id,
@@ -133,14 +139,79 @@ export function useAwbBatch() {
     if (!response.ok) {
       throw new Error("download_failed");
     }
-    const blob = await response.blob();
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement("a");
-    link.href = url;
-    link.download = filename;
-    link.click();
-    URL.revokeObjectURL(url);
+    await savePdfResponse(response, filename);
   };
 
-  return { parseText, validateShipments, resolveLockers, generateAwbs, downloadPdf };
+  const listSavedLabels = () =>
+    apiFetch<{ labels: SavedAwbLabel[] }>("/admin/awb/labels");
+
+  const deleteSavedLabel = async (awbNumber: string) => {
+    const response = await apiRequest(`/admin/awb/labels/${encodeURIComponent(awbNumber)}`, {
+      method: "DELETE",
+    });
+    if (!response.ok) {
+      throw new Error("delete_failed");
+    }
+  };
+
+  const downloadCombinedUploads = async (files: File[], filename: string) => {
+    const form = new FormData();
+    files.forEach((file) => form.append("files", file));
+    const response = await apiRequest("/admin/awb/pdf/combine", {
+      method: "POST",
+      body: form,
+    });
+    if (!response.ok) {
+      throw new Error(await readErrorMessage(response));
+    }
+    await savePdfResponse(response, filename);
+  };
+
+  const downloadCombinedLabels = async (awbNumbers: string[], filename: string) => {
+    const response = await apiRequest("/admin/awb/labels/combine", {
+      method: "POST",
+      body: JSON.stringify({ awbNumbers }),
+    });
+    if (!response.ok) {
+      throw new Error(await readErrorMessage(response));
+    }
+    await savePdfResponse(response, filename);
+  };
+
+  return {
+    parseText,
+    validateShipments,
+    resolveLockers,
+    generateAwbs,
+    downloadPdf,
+    listSavedLabels,
+    deleteSavedLabel,
+    downloadCombinedLabels,
+    downloadCombinedUploads,
+  };
+}
+
+async function savePdfResponse(response: Response, filename: string) {
+  const blob = await response.blob();
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = filename;
+  link.click();
+  URL.revokeObjectURL(url);
+}
+
+async function readErrorMessage(response: Response): Promise<string> {
+  try {
+    const body = (await response.json()) as { message?: string | string[] };
+    if (Array.isArray(body.message)) {
+      return body.message.join(" ");
+    }
+    if (typeof body.message === "string" && body.message.trim()) {
+      return body.message;
+    }
+  } catch {
+    return "download_failed";
+  }
+  return "download_failed";
 }

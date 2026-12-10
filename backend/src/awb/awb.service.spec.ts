@@ -1,5 +1,6 @@
 import { AwbShipment } from './awb.types';
 import { AwbBatchStore } from './awb-batch.store';
+import { AwbLabelArchive } from './awb-label.archive';
 import { AwbService } from './awb.service';
 import { SamedayAwbClient } from './sameday/sameday-awb.client';
 import { assessShipment } from './text/assess-shipment';
@@ -43,7 +44,12 @@ describe('AwbService.generate', () => {
     createAwb: jest.fn(),
     downloadLabel: jest.fn(),
   };
-  const service = new AwbService(client as unknown as SamedayAwbClient, new AwbBatchStore());
+  const labels = { save: jest.fn() };
+  const service = new AwbService(
+    client as unknown as SamedayAwbClient,
+    new AwbBatchStore(),
+    labels as unknown as AwbLabelArchive,
+  );
 
   beforeEach(() => {
     jest.clearAllMocks();

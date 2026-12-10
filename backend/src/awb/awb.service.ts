@@ -8,6 +8,7 @@ import {
   ServiceView,
 } from './awb.types';
 import { AwbBatchStore } from './awb-batch.store';
+import { AwbLabelArchive } from './awb-label.archive';
 import { AWB_SENDER } from './config/awb-shipment.defaults';
 import { AwbShipmentDto } from './dto/awb-shipment.dto';
 import { SamedayApiError, SamedayAwbClient } from './sameday/sameday-awb.client';
@@ -34,6 +35,7 @@ export class AwbService {
   constructor(
     private readonly sameday: SamedayAwbClient,
     private readonly batches: AwbBatchStore,
+    private readonly labels: AwbLabelArchive,
   ) {}
 
   parse(text: string): AwbShipment[] {
@@ -223,9 +225,23 @@ export class AwbService {
         const pdf = await this.sameday.downloadLabel(created.awbNumber);
         this.batches.saveLabel(batchId, created.awbNumber, pdf);
         pdfs.push(pdf);
+        let pdfPath = `/admin/awb/batches/${batchId}/labels/${created.awbNumber}`;
+        let archiveError = '';
+        try {
+          await this.labels.save({
+            awbNumber: created.awbNumber,
+            recipientName: shipment.recipientName,
+            pdf,
+          });
+          pdfPath = `/admin/awb/labels/${encodeURIComponent(created.awbNumber)}`;
+        } catch {
+          archiveError = 'Eticheta a fost creată, dar nu a putut fi păstrată în istoric.';
+        }
         return {
           ...generated,
-          pdfPath: `/admin/awb/batches/${batchId}/labels/${created.awbNumber}`,
+          pdfPath,
+          error: archiveError,
+          errorCode: archiveError ? 'label_archive' : '',
         };
       } catch (error) {
         const message = error instanceof SamedayApiError ? error.message : 'Eticheta PDF nu a putut fi descărcată.';

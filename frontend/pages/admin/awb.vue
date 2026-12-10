@@ -179,6 +179,115 @@
     </DataTable>
     <p v-else-if="interpreted" class="text-sm h-color-lunar-green">{{ t("empty") }}</p>
 
+    <section class="mt-8">
+      <div class="mb-3 flex flex-wrap items-center gap-2">
+        <h2 class="text-lg font-semibold h-color-lunar-green">{{ t("savedPdfs") }}</h2>
+        <Button
+          severity="secondary"
+          icon="ph ph-files"
+          :label="t('combinePdfs', { count: selectedLabels.length })"
+          :disabled="selectedLabels.length < 2 || combining"
+          :loading="combining"
+          @click="combineSaved"
+        />
+      </div>
+      <p v-if="savedLabels.length === 0" class="text-sm h-color-lunar-green">{{ t("savedPdfsEmpty") }}</p>
+      <ul v-else class="divide-y divide-stone-200 rounded-xl border border-stone-200">
+        <li
+          v-for="label in savedLabels"
+          :key="label.awbNumber"
+          class="flex flex-wrap items-center gap-3 px-3 py-2"
+        >
+          <Checkbox
+            binary
+            :model-value="selectedLabels.includes(label.awbNumber)"
+            :aria-label="t('selectSaved', { awb: label.awbNumber })"
+            @update:model-value="toggleSaved(label.awbNumber, $event)"
+          />
+          <div class="min-w-0 flex-1">
+            <span class="font-medium">{{ label.awbNumber }}</span>
+            <span class="ml-2 text-sm">{{ label.recipientName }}</span>
+            <span class="mt-0.5 block text-sm text-stone-600">{{ formatWhen(label.createdAt) }}</span>
+          </div>
+          <Button
+            size="small"
+            severity="secondary"
+            :label="t('download')"
+            @click="download(savedLabelPath(label.awbNumber), `awb-${label.awbNumber}.pdf`)"
+          />
+          <Button
+            size="small"
+            severity="danger"
+            text
+            :label="t('deleteHistory')"
+            @click="deleteSaved(label.awbNumber)"
+          />
+        </li>
+      </ul>
+    </section>
+
+    <section class="mt-8">
+      <h2 class="mb-2 text-lg font-semibold h-color-lunar-green">{{ t("uploadPdfs") }}</h2>
+      <p class="mb-3 max-w-3xl text-sm h-color-lunar-green">{{ t("uploadPdfsHint") }}</p>
+      <div class="mb-3 flex flex-wrap items-center gap-2">
+        <input
+          ref="uploadInput"
+          type="file"
+          accept="application/pdf,.pdf"
+          multiple
+          class="sr-only"
+          @change="addUploads"
+        />
+        <Button
+          severity="secondary"
+          icon="ph ph-upload-simple"
+          :label="t('choosePdfs')"
+          @click="uploadInput?.click()"
+        />
+        <Button
+          icon="ph ph-files"
+          :label="t('combineUploads', { count: uploadFiles.length })"
+          :disabled="uploadFiles.length < 2 || combiningUploads"
+          :loading="combiningUploads"
+          @click="combineUploads"
+        />
+      </div>
+      <p v-if="uploadFiles.length === 0" class="text-sm h-color-lunar-green">{{ t("uploadPdfsEmpty") }}</p>
+      <ul v-else class="divide-y divide-stone-200 rounded-xl border border-stone-200">
+        <li
+          v-for="(file, index) in uploadFiles"
+          :key="`${file.name}-${file.size}-${index}`"
+          class="flex flex-wrap items-center gap-3 px-3 py-2"
+        >
+          <span class="w-6 text-sm text-stone-500">{{ index + 1 }}</span>
+          <span class="min-w-0 flex-1 truncate">{{ file.name }}</span>
+          <Button
+            size="small"
+            severity="secondary"
+            text
+            :label="t('moveUp')"
+            :disabled="index === 0"
+            @click="moveUpload(index, -1)"
+          />
+          <Button
+            size="small"
+            severity="secondary"
+            text
+            :label="t('moveDown')"
+            :disabled="index === uploadFiles.length - 1"
+            @click="moveUpload(index, 1)"
+          />
+          <Button
+            size="small"
+            severity="danger"
+            text
+            :label="t('deleteHistory')"
+            @click="removeUpload(index)"
+          />
+        </li>
+      </ul>
+    </section>
+
     <section v-if="history.length" class="mt-8">
       <h2 class="mb-3 text-lg font-semibold h-color-lunar-green">{{ t("history") }}</h2>
       <ul class="divide-y divide-stone-200 rounded-xl border border-stone-200">
@@ -311,6 +420,7 @@ import type {
   AwbShipment,
   AwbGenerationBlock,
   LockerCandidate,
+  SavedAwbLabel,
 } from "~/composables/useAwbBatch";
 
 definePageMeta({
@@ -320,7 +430,7 @@ definePageMeta({
 
 const { t, locale } = useI18n({ useScope: "local" });
 const toast = useToast();
-const { parseText, validateShipments, resolveLockers, generateAwbs, downloadPdf } = useAwbBatch();
+const { parseText, validateShipments, resolveLockers, generateAwbs, downloadPdf, listSavedLabels, deleteSavedLabel, downloadCombinedLabels, downloadCombinedUploads } = useAwbBatch();
 const { entries: history, activeId: activeHistoryId, load: loadHistory, remember, updateActive, activate, remove } = useAwbHistory();
 
 useHead({ title: computed(() => t("title")) });
@@ -336,6 +446,12 @@ const loading = ref<"parse" | "lockers" | "generate" | "save" | null>(null);
 const dialogVisible = ref(false);
 const draft = ref<AwbShipment | null>(null);
 const lockerIdText = ref("");
+const savedLabels = ref<SavedAwbLabel[]>([]);
+const selectedLabels = ref<string[]>([]);
+const combining = ref(false);
+const uploadFiles = ref<File[]>([]);
+const combiningUploads = ref(false);
+const uploadInput = ref<HTMLInputElement | null>(null);
 
 const methodOptions = computed(() => [
   { label: t("methodValue.EASYBOX"), value: "EASYBOX" as const },
@@ -406,7 +522,10 @@ function selectReady() {
   selectedIds.value = [...readyIds.value];
 }
 
-onMounted(loadHistory);
+onMounted(() => {
+  loadHistory();
+  void loadSaved();
+});
 
 function formatWhen(value: string): string {
   const date = new Date(value);
@@ -420,6 +539,90 @@ function historyPreview(entry: { shipments: AwbShipment[] }): string {
   const names = entry.shipments.map((row) => row.recipientName).filter(Boolean);
   const shown = names.slice(0, 3).join(", ");
   return names.length > 3 ? `${shown}…` : shown;
+}
+
+function savedLabelPath(awbNumber: string): string {
+  return `/admin/awb/labels/${encodeURIComponent(awbNumber)}`;
+}
+
+async function loadSaved() {
+  try {
+    const response = await listSavedLabels();
+    savedLabels.value = response.labels;
+    const known = new Set(response.labels.map((label) => label.awbNumber));
+    selectedLabels.value = selectedLabels.value.filter((awbNumber) => known.has(awbNumber));
+  } catch (error) {
+    notifyError(error);
+  }
+}
+
+function toggleSaved(awbNumber: string, checked: boolean) {
+  selectedLabels.value = checked
+    ? [...selectedLabels.value, awbNumber]
+    : selectedLabels.value.filter((item) => item !== awbNumber);
+}
+
+async function deleteSaved(awbNumber: string) {
+  try {
+    await deleteSavedLabel(awbNumber);
+    savedLabels.value = savedLabels.value.filter((label) => label.awbNumber !== awbNumber);
+    selectedLabels.value = selectedLabels.value.filter((item) => item !== awbNumber);
+  } catch (error) {
+    notifyError(error);
+  }
+}
+
+async function combineSaved() {
+  if (selectedLabels.value.length < 2) {
+    return;
+  }
+  combining.value = true;
+  try {
+    await downloadCombinedLabels(selectedLabels.value, "awb-combinat.pdf");
+  } catch (error) {
+    notifyError(error);
+  } finally {
+    combining.value = false;
+  }
+}
+
+function addUploads(event: Event) {
+  const input = event.target as HTMLInputElement;
+  const picked = Array.from(input.files ?? []).filter((file) => file.size > 0);
+  uploadFiles.value = [...uploadFiles.value, ...picked].slice(0, 20);
+  input.value = "";
+}
+
+function removeUpload(index: number) {
+  uploadFiles.value = uploadFiles.value.filter((_, item) => item !== index);
+}
+
+function moveUpload(index: number, direction: -1 | 1) {
+  const next = index + direction;
+  if (next < 0 || next >= uploadFiles.value.length) {
+    return;
+  }
+  const files = [...uploadFiles.value];
+  const [moved] = files.splice(index, 1);
+  if (!moved) {
+    return;
+  }
+  files.splice(next, 0, moved);
+  uploadFiles.value = files;
+}
+
+async function combineUploads() {
+  if (uploadFiles.value.length < 2) {
+    return;
+  }
+  combiningUploads.value = true;
+  try {
+    await downloadCombinedUploads(uploadFiles.value, "pdf-combinat.pdf");
+  } catch (error) {
+    notifyError(error);
+  } finally {
+    combiningUploads.value = false;
+  }
 }
 
 function syncHistory() {
@@ -507,6 +710,7 @@ async function generate() {
     combinedPdfPath.value = response.combinedPdfPath;
     combinedError.value = response.combinedError;
     syncHistory();
+    await loadSaved();
   } catch (error) {
     notifyError(error);
   } finally {
@@ -620,6 +824,17 @@ async function download(path: string, filename: string) {
     "historyCount": "{count} expedieri",
     "deleteHistory": "Șterge",
     "deleteRow": "Șterge",
+    "savedPdfs": "PDF-uri salvate",
+    "savedPdfsEmpty": "Încă nu există etichete salvate. Apar aici după ce generezi AWB-uri.",
+    "combinePdfs": "Combină PDF ({count})",
+    "selectSaved": "Selectează {awb}",
+    "uploadPdfs": "Combină PDF-uri încărcate",
+    "uploadPdfsHint": "Încarcă PDF-uri de pe calculator. Fișierul rezultat le pune în ordinea din listă.",
+    "uploadPdfsEmpty": "Niciun PDF încărcat.",
+    "choosePdfs": "Alege PDF-uri",
+    "combineUploads": "Unește ({count})",
+    "moveUp": "Sus",
+    "moveDown": "Jos",
     "resolveLockers": "Caută lockere",
     "generate": "Generează AWB ({count})",
     "selectReady": "Selectează rândurile gata",
@@ -677,7 +892,8 @@ async function download(path: string, filename: string) {
       "city_unresolved": "Localitatea nu are o potrivire unică și lipsește codul poștal.",
       "postal_code_required": "Completează codul poștal. Sameday nu a întors un cod unic.",
       "service_ambiguous": "Serviciul Sameday nu este unic pentru acest rând.",
-      "label_pdf": "AWB-ul a fost creat, dar eticheta PDF nu a putut fi descărcată."
+      "label_pdf": "AWB-ul a fost creat, dar eticheta PDF nu a putut fi descărcată.",
+      "label_archive": "Eticheta a fost creată, dar nu a putut fi păstrată în istoric."
     },
     "block": {
       "pickup_point_mismatch": "Punctul de ridicare 54003138 nu corespunde contului. Generarea a fost oprită.",
@@ -696,6 +912,17 @@ async function download(path: string, filename: string) {
     "historyCount": "{count} shipments",
     "deleteHistory": "Delete",
     "deleteRow": "Delete",
+    "savedPdfs": "Saved PDFs",
+    "savedPdfsEmpty": "No saved labels yet. They appear here after you generate AWBs.",
+    "combinePdfs": "Combine PDF ({count})",
+    "selectSaved": "Select {awb}",
+    "uploadPdfs": "Combine uploaded PDFs",
+    "uploadPdfsHint": "Upload PDFs from your computer. The result follows the list order.",
+    "uploadPdfsEmpty": "No PDFs uploaded yet.",
+    "choosePdfs": "Choose PDFs",
+    "combineUploads": "Merge ({count})",
+    "moveUp": "Up",
+    "moveDown": "Down",
     "resolveLockers": "Find lockers",
     "generate": "Generate AWB ({count})",
     "selectReady": "Select ready rows",
@@ -753,7 +980,8 @@ async function download(path: string, filename: string) {
       "city_unresolved": "The city has no unique match and the postal code is missing.",
       "postal_code_required": "Fill in the postal code. Sameday did not return a unique one.",
       "service_ambiguous": "The Sameday service is not unique for this row.",
-      "label_pdf": "The AWB was created, but the PDF label could not be downloaded."
+      "label_pdf": "The AWB was created, but the PDF label could not be downloaded.",
+      "label_archive": "The label was created, but it could not be kept in the history."
     },
     "block": {
       "pickup_point_mismatch": "Pickup point 54003138 does not match the account. Generation was stopped.",
