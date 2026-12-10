@@ -59,6 +59,147 @@ function countyFromPart(part: string): string | null {
   return match.status === 'match' ? match.name : null;
 }
 
+function sectorCity(part: string): string | null {
+  const match = foldText(part).match(/^sector(?:ul)?\s+(\d+)$/);
+  return match ? `Sectorul ${match[1]}` : null;
+}
+
+/** A checkout export glues the street number to the city: `18Borlesti`, `Nr12Gătaia`. */
+function unglueCity(part: string): { head: string; place: string } | null {
+  const match = part.match(/^(.*?)(?:\b(?:nr|numar)\.?\s*)?(\d+)\s*([\p{L}][\p{L}\s.'’-]+)$/iu);
+  if (!match) {
+    return null;
+  }
+  const place = match[3].trim();
+  if (place.length < 2) {
+    return null;
+  }
+  const head = match[1].trim().replace(/[,\s]+$/u, '');
+  const streetBit = head ? `${head} nr ${match[2]}` : `nr ${match[2]}`;
+  return { head: streetBit, place };
+}
+
+function splitCountyAnywhere(parts: string[]): { street: string; city: string; county: string } | null {
+  let county = '';
+  const countyHits = parts.flatMap((part, index) => {
+    const name = countyFromPart(part);
+    return name ? [{ index, name }] : [];
+  });
+  const consumed = new Set<number>();
+  if (countyHits.length === 1) {
+    county = countyHits[0].name;
+    consumed.add(countyHits[0].index);
+  } else if (countyHits.length >= 2) {
+    const sameCounty = new Set(countyHits.map((hit) => hit.name)).size === 1;
+    const lastIsCounty = countyHits.some((hit) => hit.index === parts.length - 1);
+    if (!sameCounty || !lastIsCounty) {
+      return null;
+    }
+    county = countyHits[countyHits.length - 1].name;
+    consumed.add(parts.length - 1);
+  }
+
+  const streetParts = parts.filter((part, index) => !consumed.has(index) && isStreetPart(part));
+  parts.forEach((part, index) => {
+    if (!consumed.has(index) && isStreetPart(part)) {
+      consumed.add(index);
+    }
+  });
+  const street = streetParts.join(', ');
+  const city = parts.filter((_, index) => !consumed.has(index)).join(', ');
+  if (!street && !county) {
+    return null;
+  }
+  return { street, city, county };
+}
+
+function splitCountyLast(
+  parts: string[],
+  county: string,
+): { street: string; city: string; county: string } {
+  const countyIndex = parts.length - 1;
+  const sector = parts.map((part) => sectorCity(part)).find((city): city is string => city !== null);
+  if (foldText(county) === 'bucuresti' && sector) {
+    const street = parts.flatMap((part, index) => {
+      if (index === countyIndex || sectorCity(part)) {
+        return [];
+      }
+      const unglue = unglueCity(part);
+      if (unglue && foldText(unglue.place) === 'bucuresti') {
+        return unglue.head ? [unglue.head] : [];
+      }
+      return [part];
+    });
+    return { street: street.join(', '), city: sector, county };
+  }
+
+  const cityPart = parts[countyIndex - 1] ?? '';
+  const unglue = unglueCity(cityPart);
+  if (!unglue) {
+    return {
+      street: parts.slice(0, countyIndex - 1).join(', '),
+      city: cityPart,
+      county,
+    };
+  }
+  return {
+    street: [...parts.slice(0, countyIndex - 1), unglue.head].filter(Boolean).join(', '),
+    city: unglue.place,
+    county,
+  };
+}
+
+function splitBucharest(parts: string[]): { street: string; city: string; county: string } | null {
+  const sector = parts.map((part) => sectorCity(part)).find((city): city is string => city !== null);
+  const hasBucharest = parts.some((part) => {
+    if (countyFromPart(part) === 'București') {
+      return true;
+    }
+    const unglue = unglueCity(part);
+    return unglue !== null && foldText(unglue.place) === 'bucuresti';
+  });
+  if (!sector || !hasBucharest) {
+    return null;
+  }
+  const street = parts.flatMap((part) => {
+    if (countyFromPart(part) === 'București' || sectorCity(part)) {
+      return [];
+    }
+    const unglue = unglueCity(part);
+    if (unglue && foldText(unglue.place) === 'bucuresti') {
+      return unglue.head ? [unglue.head] : [];
+    }
+    return [part];
+  });
+  return { street: street.join(', '), city: sector, county: 'București' };
+}
+
+function splitSatAfterCounty(parts: string[]): { street: string; city: string; county: string } | null {
+  const sat = parts[parts.length - 1]?.match(/^sat\s+(.+)$/i);
+  if (!sat) {
+    return null;
+  }
+  const countyHits = parts.flatMap((part, index) => {
+    const name = countyFromPart(part);
+    return name ? [{ index, name }] : [];
+  });
+  if (countyHits.length !== 1) {
+    return null;
+  }
+  const county = countyHits[0];
+  const street = parts.flatMap((part, index) => {
+    if (index === county.index || index === parts.length - 1) {
+      return [];
+    }
+    const unglue = unglueCity(part);
+    if (unglue && foldText(unglue.place) === foldText(county.name)) {
+      return unglue.head ? [unglue.head] : [];
+    }
+    return [part];
+  });
+  return { street: street.join(', '), city: sat[1].trim(), county: county.name };
+}
+
 function applyAddress(parsed: ParsedLines, line: string): boolean {
   const parts = line
     .split(',')
@@ -68,43 +209,16 @@ function applyAddress(parsed: ParsedLines, line: string): boolean {
     return false;
   }
 
-  let street = '';
-  let city = '';
-  let county = '';
-
-  if (parts.length >= 2) {
-    const countyHits = parts.flatMap((part, index) => {
-      const name = countyFromPart(part);
-      return name ? [{ index, name }] : [];
-    });
-    const consumed = new Set<number>();
-    if (countyHits.length === 1) {
-      county = countyHits[0].name;
-      consumed.add(countyHits[0].index);
-    } else if (countyHits.length >= 2) {
-      const sameCounty = new Set(countyHits.map((hit) => hit.name)).size === 1;
-      const lastIsCounty = countyHits.some((hit) => hit.index === parts.length - 1);
-      if (!sameCounty || !lastIsCounty) {
-        return false;
-      }
-      county = countyHits[countyHits.length - 1].name;
-      consumed.add(parts.length - 1);
-    }
-
-    const streetParts = parts.filter((part, index) => !consumed.has(index) && isStreetPart(part));
-    parts.forEach((part, index) => {
-      if (!consumed.has(index) && isStreetPart(part)) {
-        consumed.add(index);
-      }
-    });
-    street = streetParts.join(', ');
-    city = parts.filter((_, index) => !consumed.has(index)).join(', ');
-    if (!street && !county) {
-      return false;
-    }
-  } else {
-    street = line;
+  const countyAtEnd = parts.length >= 2 ? countyFromPart(parts[parts.length - 1]) : null;
+  const split = parts.length < 2
+    ? { street: line, city: '', county: '' }
+    : splitBucharest(parts) ?? splitSatAfterCounty(parts) ?? (countyAtEnd
+      ? splitCountyLast(parts, countyAtEnd)
+      : splitCountyAnywhere(parts));
+  if (!split) {
+    return false;
   }
+  const { street, city, county } = split;
 
   if (parsed.street || parsed.city || parsed.county) {
     parsed.unparsedLines.push(line);
@@ -141,14 +255,22 @@ const FIELD_LABELS: Record<string, 'name' | 'email' | 'phone' | 'address' | 'eas
 
 function takeLabeled(line: string): { kind: 'name' | 'email' | 'phone' | 'address' | 'easybox'; value: string } | null {
   const match = line.match(/^([^:]{1,40}):\s*(.*)$/);
-  if (!match) {
-    return null;
+  if (match) {
+    const kind = FIELD_LABELS[foldText(match[1])];
+    if (!kind) {
+      return null;
+    }
+    return { kind, value: match[2].trim() };
   }
-  const kind = FIELD_LABELS[foldText(match[1])];
-  if (!kind) {
-    return null;
+
+  const folded = foldText(line);
+  if (folded.startsWith('adresa de email ') || folded.startsWith('adresa email ')) {
+    return { kind: 'email', value: line.replace(/^adres[aă]\s+(?:de\s+)?email\s+/i, '').trim() };
   }
-  return { kind, value: match[2].trim() };
+  if (folded.startsWith('adresa ') || folded.startsWith('address ')) {
+    return { kind: 'address', value: line.replace(/^(?:adres[aă]|address)\s+/i, '').trim() };
+  }
+  return null;
 }
 
 function consumeAddressNote(parsed: ParsedLines, line: string): boolean {
@@ -298,11 +420,16 @@ export function parseAwbText(text: string, createId: () => string = randomUUID):
 
   lines.forEach((raw) => {
     const trimmed = raw.trim();
-    const marker = trimmed.match(/^(\d{1,4})\.$/) ?? trimmed.match(/^(\d{1,4})$/);
-    if (marker) {
+    const inline = trimmed.match(/^(\d{1,4})\.\s*(.*)$/);
+    const bare = trimmed.match(/^(\d{1,4})$/);
+    if (inline || bare) {
       flush();
-      sourceIndex = Number(marker[1]);
+      sourceIndex = Number((inline ?? bare)?.[1]);
       buffer = [];
+      const rest = inline?.[2]?.trim() ?? '';
+      if (rest) {
+        buffer.push(stripBullet(rest));
+      }
       return;
     }
     if (sourceIndex === null || !trimmed) {

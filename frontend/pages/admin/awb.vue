@@ -7,10 +7,9 @@
     <Textarea
       id="awb-source"
       v-model="sourceText"
-      class="mb-4 w-full font-mono"
+      class="awb-source mb-4 w-full font-mono"
       rows="14"
       :placeholder="t('sourcePlaceholder')"
-      auto-resize
     />
     <div class="mb-6 flex flex-wrap gap-2">
       <Button
@@ -104,12 +103,14 @@
             binary
             :model-value="selectedIds.includes(data.id)"
             :disabled="data.status !== 'ready'"
-            :aria-label="t('selectRow', { index: data.sourceIndex })"
+            :aria-label="t('selectRow', { index: rowNumber(data.id) })"
             @update:model-value="toggleRow(data.id, $event)"
           />
         </template>
       </Column>
-      <Column field="sourceIndex" header="#" :style="{ width: '4rem' }" />
+      <Column header="#" :style="{ width: '4rem' }">
+        <template #body="{ data }">{{ rowNumber(data.id) }}</template>
+      </Column>
       <Column :header="t('recipient')">
         <template #body="{ data }">{{ data.recipientName }}</template>
       </Column>
@@ -165,17 +166,50 @@
               :label="t('download')"
               @click="download(data.pdfPath, `awb-${data.awbNumber}.pdf`)"
             />
+            <Button
+              size="small"
+              severity="danger"
+              text
+              :label="t('deleteRow')"
+              @click.stop="removeRow(data.id)"
+            />
           </div>
         </template>
       </Column>
     </DataTable>
     <p v-else-if="interpreted" class="text-sm h-color-lunar-green">{{ t("empty") }}</p>
 
+    <section v-if="history.length" class="mt-8">
+      <h2 class="mb-3 text-lg font-semibold h-color-lunar-green">{{ t("history") }}</h2>
+      <ul class="divide-y divide-stone-200 rounded-xl border border-stone-200">
+        <li
+          v-for="entry in history"
+          :key="entry.id"
+          class="flex items-center justify-between gap-3 px-3 py-2"
+          :class="{ 'bg-stone-50': entry.id === activeHistoryId }"
+        >
+          <button type="button" class="min-w-0 flex-1 text-left" @click="openHistory(entry)">
+            <span class="font-medium">{{ formatWhen(entry.updatedAt) }}</span>
+            <span class="ml-2 text-sm text-stone-600">{{ t("historyCount", { count: entry.shipments.length }) }}</span>
+            <span class="mt-0.5 block truncate text-sm text-stone-700">{{ historyPreview(entry) }}</span>
+          </button>
+          <Button
+            size="small"
+            severity="danger"
+            text
+            icon="ph ph-trash"
+            :label="t('deleteHistory')"
+            @click="deleteHistory(entry.id)"
+          />
+        </li>
+      </ul>
+    </section>
+
     <Dialog
       v-model:visible="dialogVisible"
       modal
       append-to="body"
-      :header="t('editTitle', { index: draft?.sourceIndex ?? '' })"
+      :header="t('editTitle', { index: draft ? rowNumber(draft.id) : '' })"
       :style="{ width: '40rem' }"
     >
       <div v-if="draft" class="grid gap-3 md:grid-cols-2">
@@ -284,9 +318,10 @@ definePageMeta({
   middleware: ["auth", "admin", "super-admin"],
 });
 
-const { t } = useI18n({ useScope: "local" });
+const { t, locale } = useI18n({ useScope: "local" });
 const toast = useToast();
 const { parseText, validateShipments, resolveLockers, generateAwbs, downloadPdf } = useAwbBatch();
+const { entries: history, activeId: activeHistoryId, load: loadHistory, remember, updateActive, activate, remove } = useAwbHistory();
 
 useHead({ title: computed(() => t("title")) });
 
@@ -371,6 +406,60 @@ function selectReady() {
   selectedIds.value = [...readyIds.value];
 }
 
+onMounted(loadHistory);
+
+function formatWhen(value: string): string {
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) {
+    return value;
+  }
+  return new Intl.DateTimeFormat(locale.value, { dateStyle: "medium", timeStyle: "short" }).format(date);
+}
+
+function historyPreview(entry: { shipments: AwbShipment[] }): string {
+  const names = entry.shipments.map((row) => row.recipientName).filter(Boolean);
+  const shown = names.slice(0, 3).join(", ");
+  return names.length > 3 ? `${shown}…` : shown;
+}
+
+function syncHistory() {
+  updateActive(shipments.value);
+}
+
+function openHistory(entry: { id: string; sourceText: string; shipments: AwbShipment[] }) {
+  activate(entry.id);
+  sourceText.value = entry.sourceText;
+  shipments.value = entry.shipments.map((row) => ({ ...row }));
+  interpreted.value = true;
+  selectedIds.value = [];
+  blocked.value = null;
+  combinedPdfPath.value = null;
+  combinedError.value = "";
+}
+
+function deleteHistory(id: string) {
+  const active = activeHistoryId.value === id;
+  remove(id);
+  if (!active) {
+    return;
+  }
+  shipments.value = [];
+  selectedIds.value = [];
+  interpreted.value = false;
+  blocked.value = null;
+  combinedPdfPath.value = null;
+  combinedError.value = "";
+}
+
+function removeRow(id: string) {
+  shipments.value = shipments.value.filter((row) => row.id !== id);
+  if (shipments.value.length === 0 && activeHistoryId.value) {
+    deleteHistory(activeHistoryId.value);
+    return;
+  }
+  syncHistory();
+}
+
 function notifyError(error: unknown) {
   const message = error instanceof Error ? error.message : t("requestFailed");
   toast.add({ severity: "error", summary: t("requestFailed"), detail: message, life: 5000 });
@@ -385,6 +474,9 @@ async function interpret() {
     const response = await parseText(sourceText.value);
     shipments.value = response.shipments;
     interpreted.value = true;
+    if (response.shipments.length > 0) {
+      remember(sourceText.value, response.shipments);
+    }
   } catch (error) {
     notifyError(error);
   } finally {
@@ -397,6 +489,7 @@ async function resolve() {
   try {
     const response = await resolveLockers(shipments.value);
     shipments.value = response.shipments;
+    syncHistory();
   } catch (error) {
     notifyError(error);
   } finally {
@@ -413,6 +506,7 @@ async function generate() {
     blocked.value = response.blocked;
     combinedPdfPath.value = response.combinedPdfPath;
     combinedError.value = response.combinedError;
+    syncHistory();
   } catch (error) {
     notifyError(error);
   } finally {
@@ -443,12 +537,17 @@ async function useLocker(row: AwbShipment, candidate: LockerCandidate) {
     const saved = response.shipments[0];
     if (saved) {
       shipments.value = shipments.value.map((item) => (item.id === saved.id ? saved : item));
+      syncHistory();
     }
   } catch (error) {
     notifyError(error);
   } finally {
     loading.value = null;
   }
+}
+
+function rowNumber(id: string): number {
+  return shipments.value.findIndex((row) => row.id === id) + 1;
 }
 
 function openEdit(row: AwbShipment) {
@@ -490,6 +589,7 @@ async function saveEdit() {
     const saved = response.shipments[0];
     if (saved) {
       shipments.value = shipments.value.map((row) => (row.id === saved.id ? saved : row));
+      syncHistory();
     }
     dialogVisible.value = false;
   } catch (error) {
@@ -516,6 +616,10 @@ async function download(path: string, filename: string) {
     "sourceLabel": "Listă brută",
     "sourcePlaceholder": "1.\nNume Prenume\nStrada Exemplu nr 1, Oraș, Județ\n07xxxxxxxx\nemail{'@'}exemplu.ro",
     "interpret": "Interpretează",
+    "history": "Istoric",
+    "historyCount": "{count} expedieri",
+    "deleteHistory": "Șterge",
+    "deleteRow": "Șterge",
     "resolveLockers": "Caută lockere",
     "generate": "Generează AWB ({count})",
     "selectReady": "Selectează rândurile gata",
@@ -588,6 +692,10 @@ async function download(path: string, filename: string) {
     "sourceLabel": "Raw list",
     "sourcePlaceholder": "1.\nFirst Last\nExample street 1, City, County\n07xxxxxxxx\nemail{'@'}example.com",
     "interpret": "Interpret",
+    "history": "History",
+    "historyCount": "{count} shipments",
+    "deleteHistory": "Delete",
+    "deleteRow": "Delete",
     "resolveLockers": "Find lockers",
     "generate": "Generate AWB ({count})",
     "selectReady": "Select ready rows",
@@ -656,3 +764,14 @@ async function download(path: string, filename: string) {
   }
 }
 </i18n>
+
+<style scoped>
+.awb-source {
+  display: block;
+  height: 22rem;
+  min-height: 22rem;
+  max-height: 22rem;
+  overflow-y: auto;
+  resize: none;
+}
+</style>

@@ -96,6 +96,114 @@ easybox: Aleea mizil 56
     expect(row.issues.map((issue) => issue.code)).toEqual(['locker_unmapped']);
   });
 
+  it('reads a numbered name on the same line and an address label without a colon', () => {
+    const rows = parseAwbText(
+      `1.Crina Constantin
+adresa Portaresti, sat Sovoaia, 18Borlesti, Neamt
+0758787877
+crinaconstantin15@icloud.com
+2. Ana Stan Muntean
+adresa Str Principala, 528Sapanta, Maramures
+0754520349
+alexandra.stan.1698@gmail.com
+6.Alexandra Ungureanu
+adresa Drumul Ciorogârla Nr. 173, Vile Belsugului Residence, Vila 17, Casa 17București, București, sector 6
+0725459649
+ale.dinu.92@gmail.com
+`,
+      () => 'row',
+    );
+    expect(rows).toHaveLength(3);
+    expect(rows[0]).toMatchObject({
+      sourceIndex: 1,
+      recipientName: 'Crina Constantin',
+      phone: '0758787877',
+      email: 'crinaconstantin15@icloud.com',
+      street: 'Portaresti, sat Sovoaia, nr 18',
+      city: 'Borlesti',
+      county: 'Neamț',
+      unparsedLines: [],
+    });
+    expect(rows[1]).toMatchObject({
+      sourceIndex: 2,
+      recipientName: 'Ana Stan Muntean',
+      street: 'Str Principala, nr 528',
+      city: 'Sapanta',
+      county: 'Maramureș',
+    });
+    expect(rows[2]).toMatchObject({
+      sourceIndex: 6,
+      recipientName: 'Alexandra Ungureanu',
+      street: 'Drumul Ciorogârla Nr. 173, Vile Belsugului Residence, Vila 17, Casa nr 17',
+      city: 'Sectorul 6',
+      county: 'București',
+    });
+  });
+
+  it('reads the checkout export where the index, name, and address share lines', () => {
+    const rows = parseAwbText(
+      `1.Crina Constantin
+adresa Portaresti, sat Sovoaia, 18Borlesti, Neamt
+0758787877
+crinaconstantin15@icloud.com
+2. Ana Stan Muntean
+adresa Str Principala, 528Sapanta, Maramures
+0754520349
+alexandra.stan.1698@gmail.com
+3.Marilena Stângaciu
+adresa Aleea Smaraldului, 5Ploiestiori, Prahova
+0734713632
+marilenacrisan@gmail.com
+4.Ana Maria Bechea
+adresa Nicolae Iorga 13, Ciurbesti, Miroslava, Nicolae Iorga 13Iași, Iași
+0746888078
+anamaria.dariescu@gmail.com
+5.Oana Mitu
+adresa Strada Avram Iancu Gataia Timis, Nr12Gătaia, Timiș
+0762293711
+cozacoanarodica@gmail.com
+6.Alexandra Ungureanu
+adresa Drumul Ciorogârla Nr. 173, Vile Belsugului Residence, Vila 17, Casa 17București, București, sector 6
+0725459649
+ale.dinu.92@gmail.com
+7.Buzila Lidia
+adresa Strada Moldovei Nr 4, Strada Moldovei Nr 4Cluj-napoca, Cluj
+0754764160
+buzilalidia27@gmail.com
+8.Valentina Andreea Dragomir
+adresa Albastrelelor, 83Zurbaua, Ilfov
+0732463307
+drgmrvalentina@gmail.com
+9.Alesandra Marica
+adresa Str. Donath nr. 23, bl. MX3 sc. III et. I ap. 24Cluj-Napoca, Cluj
+0726330301
+alesandra.marica@gmail.com
+10. Andreea Boboc
+adresa Strada Principala, Casa 26Bădeana, Vaslui
+0742474678
+bobocandreea06@gmail.com
+11. Ilaria Ghiur
+adresa Nucului 27, Nicolae Bălcescu Bacau, 27Bacau, Bacau, sat Nicolae Balcescu
+0749673300
+ghiurilaria05@gmail.com
+`,
+      () => 'row',
+    );
+    expect(rows.map((row) => [row.sourceIndex, row.recipientName, row.city, row.county, row.status])).toEqual([
+      [1, 'Crina Constantin', 'Borlesti', 'Neamț', 'ready'],
+      [2, 'Ana Stan Muntean', 'Sapanta', 'Maramureș', 'ready'],
+      [3, 'Marilena Stângaciu', 'Ploiestiori', 'Prahova', 'ready'],
+      [4, 'Ana Maria Bechea', 'Iași', 'Iași', 'ready'],
+      [5, 'Oana Mitu', 'Gătaia', 'Timiș', 'ready'],
+      [6, 'Alexandra Ungureanu', 'Sectorul 6', 'București', 'ready'],
+      [7, 'Buzila Lidia', 'Cluj-napoca', 'Cluj', 'ready'],
+      [8, 'Valentina Andreea Dragomir', 'Zurbaua', 'Ilfov', 'ready'],
+      [9, 'Alesandra Marica', 'Cluj-Napoca', 'Cluj', 'ready'],
+      [10, 'Andreea Boboc', 'Bădeana', 'Vaslui', 'ready'],
+      [11, 'Ilaria Ghiur', 'Nicolae Balcescu', 'Bacău', 'ready'],
+    ]);
+  });
+
   it('reads the address example without inventing a street, postal code, or locker', () => {
     const address = rows[1];
     expect(address).toMatchObject({

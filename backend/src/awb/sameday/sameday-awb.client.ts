@@ -276,11 +276,12 @@ export class SamedayAwbClient {
   }
 
   async downloadLabel(awbNumber: string): Promise<Buffer> {
+    const awb = encodeURIComponent(awbNumber);
     try {
-      return await this.getPdf(`/api/awb/download/${encodeURIComponent(awbNumber)}/A6`);
+      return await this.getPdf(`/api/awb/download/${awb}/A4`);
     } catch (error) {
       if (error instanceof SamedayApiError && (error.status === 404 || error.status === 400)) {
-        return this.getPdf(`/api/awb/download/${encodeURIComponent(awbNumber)}/A4`);
+        return this.getPdf(`/api/awb/download/${awb}/A6`);
       }
       throw error;
     }
