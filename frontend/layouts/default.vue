@@ -1,11 +1,12 @@
 <template>
-  <div class="layout-default">
-    <Navbar />
-    <HomeDeliveryNote v-if="!isAuthRoute && announcement" :settings="announcement" />
+  <MaintenanceScreen v-if="showMaintenance" />
+  <div v-else class="layout-default">
+    <Navbar v-if="!bareLogin" />
+    <HomeDeliveryNote v-if="!bareLogin && !isAuthRoute && announcement" :settings="announcement" />
     <main class="layout-default__main">
       <slot />
     </main>
-    <Footer v-if="!isAuthRoute" />
+    <Footer v-if="!bareLogin && !isAuthRoute" />
     <Toast />
   </div>
 </template>
@@ -14,20 +15,43 @@
 import Navbar from "~/components/Navbar.vue";
 import HomeDeliveryNote from "~/components/home/HomeDeliveryNote.vue";
 import Footer from "~/components/Footer.vue";
+import MaintenanceScreen from "~/components/MaintenanceScreen.vue";
 import Toast from "primevue/toast";
 import { useRoute } from "vue-router";
 import { computed } from "vue";
 import { DEFAULT_SITE_SETTINGS } from "~/composables/useSiteSettings";
+import {
+  isLoginPath,
+  isMaintenanceModeEnabled,
+  isPubliclyAvailableDuringMaintenance,
+} from "~/utils/maintenance-mode";
 
 const route = useRoute();
+const runtimeConfig = useRuntimeConfig();
+const maintenanceMode = computed(() =>
+  isMaintenanceModeEnabled(runtimeConfig.public.maintenanceMode),
+);
+const showMaintenance = computed(
+  () =>
+    maintenanceMode.value &&
+    !isPubliclyAvailableDuringMaintenance(route.path),
+);
+const bareLogin = computed(
+  () => maintenanceMode.value && isLoginPath(route.path),
+);
 const { loadFavorites } = useFavorites();
 const { getPublicSettings } = useSiteSettings();
-const { data: announcement } = await useAsyncData("announcement-bar", () =>
-  getPublicSettings().catch(() => ({ ...DEFAULT_SITE_SETTINGS })),
-);
+const { data: announcement } = await useAsyncData("announcement-bar", () => {
+  if (isMaintenanceModeEnabled(runtimeConfig.public.maintenanceMode)) {
+    return Promise.resolve(null);
+  }
+  return getPublicSettings().catch(() => ({ ...DEFAULT_SITE_SETTINGS }));
+});
 
 onMounted(() => {
-  loadFavorites();
+  if (!isMaintenanceModeEnabled(runtimeConfig.public.maintenanceMode)) {
+    loadFavorites();
+  }
 });
 const isAuthRoute = computed(() => {
   return [

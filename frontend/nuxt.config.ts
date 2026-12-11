@@ -83,7 +83,7 @@ export default defineNuxtConfig({
       : { server: true, client: true },
 
   nitro: {
-    preset: "netlify",
+    preset: process.env.NITRO_PRESET || "netlify",
     routeRules: {
       "/**": { headers: securityHeaders },
     },
@@ -207,6 +207,10 @@ export default defineNuxtConfig({
     public: {
       apiBase: resolveBrowserApiBase(backendUrl),
       backendUrl,
+      maintenanceMode:
+        process.env.NUXT_PUBLIC_MAINTENANCE_MODE ??
+        process.env.MAINTENANCE_MODE ??
+        "false",
     },
   },
 

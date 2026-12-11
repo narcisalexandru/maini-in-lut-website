@@ -1,6 +1,7 @@
 import {
   Injectable,
   ConflictException,
+  ForbiddenException,
   UnauthorizedException,
   Logger,
 } from '@nestjs/common';
@@ -8,11 +9,23 @@ import { JwtService } from '@nestjs/jwt';
 import { UsersService } from '../users/users.service';
 import { CreateUserDto } from '../users/dto/create-user.dto';
 import { User, UserWithoutPassword } from '../users/entities/user.entity';
+import { UserRole } from '../common/enums/user-role.enum';
 import { toUserResponse } from '../common/utils/user-response.util';
 import * as bcrypt from 'bcrypt';
 import * as crypto from 'crypto';
 import { EmailService } from '../email/email.service';
 import { ConfigService } from '@nestjs/config';
+import {
+  isAllowlistedAdmin,
+  isMaintenanceMode,
+  normalizeEmail,
+} from './maintenance-access';
+
+type GoogleProfile = {
+  email?: string;
+  name?: string;
+  picture?: string;
+};
 
 @Injectable()
 export class AuthService {
@@ -45,7 +58,35 @@ export class AuthService {
     };
   }
 
+  async resolveLogin(
+    email: string,
+    password: string,
+  ): Promise<UserWithoutPassword> {
+    const user = await this.validateUser(email, password);
+    if (isMaintenanceMode(this.configService)) {
+      if (!user || !this.canOpenMaintenanceSession(user)) {
+        throw new UnauthorizedException('Invalid credentials');
+      }
+      if (!user.is_email_verified) {
+        throw new ForbiddenException('EMAIL_NOT_VERIFIED');
+      }
+      return user;
+    }
+
+    if (!user) {
+      throw new UnauthorizedException('Invalid credentials');
+    }
+    if (!user.is_email_verified) {
+      throw new ForbiddenException('EMAIL_NOT_VERIFIED');
+    }
+    return user;
+  }
+
   async register(createUserDto: CreateUserDto) {
+    if (isMaintenanceMode(this.configService)) {
+      throw new ForbiddenException('Registration is unavailable');
+    }
+
     try {
       const existingUser = await this.usersService.findOneByEmail(
         createUserDto.email,
@@ -102,12 +143,17 @@ export class AuthService {
           'Registration successful. Please check your email to verify your account.',
       };
     } catch (error) {
-      this.logger.error('Registration failed', error);
+      const message = error instanceof Error ? error.message : 'unknown';
+      this.logger.error(`Registration failed: ${message}`);
       throw error;
     }
   }
 
   async verifyEmail(token: string) {
+    if (isMaintenanceMode(this.configService)) {
+      throw new ForbiddenException('Registration is unavailable');
+    }
+
     const user = await this.usersService.findByVerificationToken(token);
     if (!user) {
       throw new UnauthorizedException('Invalid verification token');
@@ -130,6 +176,10 @@ export class AuthService {
   }
 
   async resendVerification(email: string): Promise<{ success: true }> {
+    if (isMaintenanceMode(this.configService)) {
+      throw new ForbiddenException('Registration is unavailable');
+    }
+
     const user = await this.usersService.findOneByEmail(email);
     if (user && !user.is_email_verified) {
       const verificationToken = crypto.randomBytes(32).toString('hex');
@@ -152,12 +202,28 @@ export class AuthService {
     return { success: true };
   }
 
-  async googleLogin(req) {
-    if (!req.user) {
+  async googleLogin(req: { user?: GoogleProfile }) {
+    const email = normalizeEmail(req.user?.email);
+    if (!req.user || !email) {
       return 'No user from google';
     }
 
-    let user = await this.usersService.findOneByEmail(req.user.email);
+    if (isMaintenanceMode(this.configService)) {
+      if (!isAllowlistedAdmin(this.configService, email)) {
+        return 'No user from google';
+      }
+      const existing = await this.usersService.findOneByEmail(email);
+      if (
+        !existing ||
+        existing.role !== UserRole.SUPER_ADMIN ||
+        !existing.is_email_verified
+      ) {
+        return 'No user from google';
+      }
+      return this.login(existing);
+    }
+
+    let user = await this.usersService.findOneByEmail(email);
 
     if (!user) {
       const randomPassword = crypto.randomBytes(24).toString('hex');
@@ -166,7 +232,7 @@ export class AuthService {
       const [firstName, ...rest] = name.split(' ');
 
       user = await this.usersService.create({
-        email: String(req.user.email || '').trim().toLowerCase(),
+        email,
         first_name: firstName || 'Google',
         last_name: rest.join(' '),
         password: hashedPassword,
@@ -189,5 +255,12 @@ export class AuthService {
     }
 
     return this.login(user);
+  }
+
+  private canOpenMaintenanceSession(user: UserWithoutPassword): boolean {
+    return (
+      user.role === UserRole.SUPER_ADMIN &&
+      isAllowlistedAdmin(this.configService, user.email)
+    );
   }
 }

@@ -46,12 +46,15 @@ export function accessTokenCookieOptions(
     secure = false;
   }
 
+  const domain = config.get<string>('COOKIE_DOMAIN')?.trim();
+
   return {
     httpOnly: true,
     secure,
     sameSite,
     path: '/',
     maxAge: ONE_DAY_MS,
+    ...(domain ? { domain } : {}),
   };
 }
 

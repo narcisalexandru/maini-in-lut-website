@@ -1,0 +1,18 @@
+[Unit]
+Description=Maini in lut API
+After=network.target postgresql.service
+
+[Service]
+User=maini_in_lut
+Group=maini_in_lut
+WorkingDirectory=/opt/mainiinlut/backend
+EnvironmentFile=/etc/mainiinlut/backend.env
+ExecStartPre=/usr/local/bin/node dist/database/scripts/run-migrations.js
+ExecStart=/usr/local/bin/node dist/main.js
+Restart=on-failure
+RestartSec=5
+TimeoutStartSec=300
+NoNewPrivileges=true
+
+[Install]
+WantedBy=multi-user.target

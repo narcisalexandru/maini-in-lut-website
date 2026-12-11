@@ -10,6 +10,8 @@
 </template>
 
 <script setup lang="ts">
+import { isMaintenanceModeEnabled } from "~/utils/maintenance-mode";
+
 definePageMeta({
   layout: "empty",
   ssr: false,
@@ -26,11 +28,16 @@ onMounted(async () => {
       await router.push(localePath("/login"));
       return;
     }
-    const { mergeGuestFavorites } = useFavorites();
-    const { mergeGuestCart } = useCart();
-    await mergeGuestFavorites();
-    await mergeGuestCart();
-    await router.push(localePath("/"));
+    const maintenance = isMaintenanceModeEnabled(
+      useRuntimeConfig().public.maintenanceMode,
+    );
+    if (!maintenance) {
+      const { mergeGuestFavorites } = useFavorites();
+      const { mergeGuestCart } = useCart();
+      await mergeGuestFavorites();
+      await mergeGuestCart();
+    }
+    await router.push(maintenance ? localePath("/admin") : localePath("/"));
   } catch (error) {
     console.error("Failed to process Google login:", error);
     await router.push(localePath("/login"));

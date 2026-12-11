@@ -6,8 +6,6 @@ import {
   UseGuards,
   Req,
   Res,
-  UnauthorizedException,
-  ForbiddenException,
   BadRequestException,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
@@ -48,16 +46,10 @@ export class AuthController {
     @Body() loginDto: LoginDto,
     @Res({ passthrough: true }) res: Response,
   ) {
-    const user = await this.authService.validateUser(
+    const user = await this.authService.resolveLogin(
       loginDto.email,
       loginDto.password,
     );
-    if (!user) {
-      throw new UnauthorizedException('Invalid credentials');
-    }
-    if (!user.is_email_verified) {
-      throw new ForbiddenException('EMAIL_NOT_VERIFIED');
-    }
     const result = await this.authService.login(user);
     this.attachSession(res.req, res, result.access_token);
     return { user: result.user };

@@ -12,8 +12,12 @@
 import { ref, onMounted } from "vue";
 import "~/assets/scss/index.scss";
 import "~/assets/css/main.css";
+import { isMaintenanceModeEnabled } from "~/utils/maintenance-mode";
 
-const isReady = ref(false);
+const maintenanceVisible = isMaintenanceModeEnabled(
+  useRuntimeConfig().public.maintenanceMode,
+);
+const isReady = ref(maintenanceVisible);
 
 onMounted(() => {
   requestAnimationFrame(() => {

@@ -57,8 +57,10 @@ export const useFavorites = () => {
           favoriteIds.value = Array.isArray(ids) ? ids : [];
           return;
         }
-        if (response.status === 401 || response.status === 403) {
+        if (response.status === 401) {
           useGuestFlow();
+        } else if (response.status === 403) {
+          return;
         }
       } catch (e) {
         console.error("Failed to load favorites:", e);
@@ -80,8 +82,10 @@ export const useFavorites = () => {
           favoriteIds.value = [...favoriteIds.value, productId];
           return;
         }
-        if (response.status === 401 || response.status === 403) {
+        if (response.status === 401) {
           useGuestFlow();
+        } else if (response.status === 403) {
+          return;
         }
       } catch (e) {
         console.error("Failed to add favorite:", e);
@@ -106,8 +110,10 @@ export const useFavorites = () => {
           favoriteIds.value = favoriteIds.value.filter((id) => id !== productId);
           return;
         }
-        if (response.status === 401 || response.status === 403) {
+        if (response.status === 401) {
           useGuestFlow();
+        } else if (response.status === 403) {
+          return;
         }
       } catch (e) {
         console.error("Failed to remove favorite:", e);

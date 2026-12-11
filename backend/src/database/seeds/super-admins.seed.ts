@@ -1,8 +1,5 @@
 /**
- * Super-admin accounts can only be promoted via this list or a direct DB update.
- * Add verified email addresses here, then restart the backend.
+ * Super-admin addresses are read from ADMIN_ALLOWLIST on the server.
+ * Do not add an address list here.
  */
-export const SUPER_ADMIN_EMAILS: readonly string[] = [
-  'cazacu.narcis02@gmail.com',
-  'maini.in.lut@gmail.com',
-];
+export {};

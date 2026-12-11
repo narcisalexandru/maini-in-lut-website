@@ -2,6 +2,7 @@ import {
   Injectable,
   NotFoundException,
   BadRequestException,
+  ForbiddenException,
   Logger,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
@@ -14,6 +15,7 @@ import { UserRole } from '../common/enums/user-role.enum';
 import { Artist } from '../artists/entities/artist.entity';
 import { EmailService } from '../email/email.service';
 import { normalizeRomanianPhone } from '../common/utils/phone.util';
+import { isMaintenanceMode } from '../auth/maintenance-access';
 
 export interface DeleteAccountResult {
   success: boolean;
@@ -39,20 +41,20 @@ export class UsersService {
   ) {}
 
   create(createUserDto: CreateUserDto): Promise<User> {
-    const user = this.usersRepository.create(this.withNormalizedEmail(createUserDto));
+    this.assertRegistrationOpen();
+    const user = this.usersRepository.create(this.newClient(createUserDto));
     return this.usersRepository.save(user);
   }
 
   async createWithTransaction(createUserDto: CreateUserDto): Promise<User> {
+    this.assertRegistrationOpen();
     const queryRunner =
       this.usersRepository.manager.connection.createQueryRunner();
     await queryRunner.connect();
     await queryRunner.startTransaction();
 
     try {
-      const user = this.usersRepository.create(
-        this.withNormalizedEmail(createUserDto),
-      );
+      const user = this.usersRepository.create(this.newClient(createUserDto));
       await queryRunner.manager.save(user);
       await queryRunner.commitTransaction();
       return user;
@@ -85,10 +87,19 @@ export class UsersService {
     return admins.map((admin) => admin.email).filter(Boolean);
   }
 
-  private withNormalizedEmail(createUserDto: CreateUserDto): CreateUserDto {
+  private assertRegistrationOpen(): void {
+    if (isMaintenanceMode(this.configService)) {
+      throw new ForbiddenException('Registration is unavailable');
+    }
+  }
+
+  private newClient(createUserDto: CreateUserDto): CreateUserDto & {
+    role: UserRole;
+  } {
     return {
       ...createUserDto,
       email: createUserDto.email.trim().toLowerCase(),
+      role: UserRole.CLIENT,
     };
   }
 

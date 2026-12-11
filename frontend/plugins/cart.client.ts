@@ -1,4 +1,9 @@
+import { isMaintenanceModeEnabled } from "~/utils/maintenance-mode";
+
 export default defineNuxtPlugin(async () => {
+  if (isMaintenanceModeEnabled(useRuntimeConfig().public.maintenanceMode)) {
+    return;
+  }
   const { loadCart, refreshGuestReservations } = useCart();
   await loadCart();
 

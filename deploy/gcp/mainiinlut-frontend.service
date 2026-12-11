@@ -1,0 +1,16 @@
+[Unit]
+Description=Maini in lut site
+After=network.target mainiinlut-backend.service
+
+[Service]
+User=maini_in_lut
+Group=maini_in_lut
+WorkingDirectory=/opt/mainiinlut/frontend
+ExecStart=/opt/mainiinlut/deploy/gcp/frontend-start.sh
+Restart=on-failure
+RestartSec=5
+TimeoutStartSec=60
+NoNewPrivileges=true
+
+[Install]
+WantedBy=multi-user.target

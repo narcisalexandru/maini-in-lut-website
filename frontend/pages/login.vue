@@ -93,7 +93,7 @@
           />
           {{ t("sign-in-with-google-cta") }}
         </Button>
-        <div class="flex flex-row justify-center mt-6">
+        <div v-if="!maintenanceMode" class="flex flex-row justify-center mt-6">
           <div class="mr-1 h-font-size-12 h-color-lunar-green">
             {{ t("dont-have-account") }}
           </div>
@@ -110,13 +110,17 @@
 </template>
 
 <script setup lang="ts">
-import { ref } from "vue";
+import { computed, ref } from "vue";
 import { useRouter } from "vue-router";
 import { useI18n } from "vue-i18n";
 import FormInput from "~/components/FormInput.vue";
 import { useAuth } from "~/composables/useAuth";
 import { useFormValidation } from "~/composables/useFormValidation";
 import { formString } from "~/utils/form-values";
+import {
+  adminDestination,
+  isMaintenanceModeEnabled,
+} from "~/utils/maintenance-mode";
 
 const router = useRouter();
 const route = useRoute();
@@ -128,10 +132,13 @@ defineI18nRoute({
   },
 });
 
-const { t } = useI18n({
+const { t, locale } = useI18n({
   useScope: "local",
 });
 
+const maintenanceMode = computed(() =>
+  isMaintenanceModeEnabled(useRuntimeConfig().public.maintenanceMode),
+);
 const { login, googleAuth, isLoading, resendVerification } = useAuth();
 const { mergeGuestFavorites } = useFavorites();
 const { mergeGuestCart } = useCart();
@@ -202,6 +209,11 @@ const handleSubmit = async (event: Event) => {
 
     showError.value = false;
     needsVerification.value = false;
+    if (maintenanceMode.value) {
+      const prefix = locale.value === "en" ? "/en" : "";
+      router.push(adminDestination(route.query.redirect, prefix));
+      return;
+    }
     await mergeGuestFavorites();
     await mergeGuestCart();
     const redirect =

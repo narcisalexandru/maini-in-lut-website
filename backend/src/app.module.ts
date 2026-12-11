@@ -24,6 +24,7 @@ import { ContactModule } from './contact/contact.module';
 import { InboxModule } from './inbox/inbox.module';
 import { WorkshopsModule } from './workshops/workshops.module';
 import { AwbModule } from './awb/awb.module';
+import { MaintenanceGuard } from './auth/maintenance.guard';
 
 const PUBLIC_RATE_LIMIT = 120;
 const ADMIN_RATE_LIMIT = 3000;
@@ -56,6 +57,10 @@ function isAdminRequest(context: ExecutionContext): boolean {
       imports: [ConfigModule],
       useFactory: (configService: ConfigService) => {
         const isProduction = configService.get<string>('NODE_ENV') === 'production';
+        const migrationUser = configService.get<string>('DATABASE_MIGRATION_USER')?.trim();
+        const runMigrations =
+          configService.get<string>('RUN_MIGRATIONS') === 'true' ||
+          (isProduction && !migrationUser);
         const host = configService.get<string>('DATABASE_HOST');
         const sslFlag = configService.get<string>('DATABASE_SSL')?.trim().toLowerCase();
         const localHost = !host || host === 'localhost' || host === '127.0.0.1';
@@ -76,7 +81,8 @@ function isAdminRequest(context: ExecutionContext): boolean {
           autoLoadEntities: true,
           synchronize: !isProduction,
           migrations: [__dirname + '/database/migrations/*{.ts,.js}'],
-          migrationsRun: isProduction,
+          migrationsTransactionMode: 'each',
+          migrationsRun: runMigrations,
         };
       },
       inject: [ConfigService],
@@ -102,6 +108,10 @@ function isAdminRequest(context: ExecutionContext): boolean {
     AwbModule,
   ],
   controllers: [AppController],
-  providers: [AppService, { provide: APP_GUARD, useClass: ThrottlerGuard }],
+  providers: [
+    AppService,
+    { provide: APP_GUARD, useClass: ThrottlerGuard },
+    { provide: APP_GUARD, useClass: MaintenanceGuard },
+  ],
 })
 export class AppModule {}

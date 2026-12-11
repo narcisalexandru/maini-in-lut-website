@@ -94,8 +94,10 @@ export const useCart = () => {
           reservationExpiresAt.value = null;
           return;
         }
-        if (response.status === 401 || response.status === 403) {
+        if (response.status === 401) {
           useGuestFlow();
+        } else if (response.status === 403) {
+          return;
         }
       } catch (e) {
         console.error("Failed to load cart:", e);
@@ -134,8 +136,10 @@ export const useCart = () => {
           ).toISOString();
           return;
         }
-        if (response.status === 401 || response.status === 403) {
+        if (response.status === 401) {
           useGuestFlow();
+        } else if (response.status === 403) {
+          return;
         }
       } catch (e) {
         console.error("Failed to add to cart:", e);
@@ -180,8 +184,10 @@ export const useCart = () => {
           cartItems.value = Array.isArray(data) ? data : cartItems.value;
           return;
         }
-        if (response.status === 401 || response.status === 403) {
+        if (response.status === 401) {
           useGuestFlow();
+        } else if (response.status === 403) {
+          return;
         }
       } catch (e) {
         console.error("Failed to remove from cart:", e);
@@ -221,8 +227,10 @@ export const useCart = () => {
           ).toISOString();
           return;
         }
-        if (response.status === 401 || response.status === 403) {
+        if (response.status === 401) {
           useGuestFlow();
+        } else if (response.status === 403) {
+          return;
         }
       } catch (e) {
         console.error("Failed to set cart quantity:", e);
